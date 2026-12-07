@@ -998,44 +998,108 @@ if pdf_names:
         pdf_names
     )
 
-    if st.sidebar.button("Delete Selected PDF"):
+  # ---------------- PDF UPLOAD ----------------
 
-        with st.spinner("Deleting document..."):
+st.sidebar.subheader("📤 Upload Documents")
 
-            status = delete_and_refresh_dashboard(
-                selected_pdf
+uploaded_files = st.sidebar.file_uploader(
+    "Choose PDF files",
+    type=["pdf"],
+    accept_multiple_files=True,
+    key="pdf_upload"
+)
+
+if st.sidebar.button("Upload PDFs"):
+
+    if uploaded_files:
+
+        with st.spinner("Processing PDFs..."):
+
+            status = upload_and_refresh_dashboard(
+                uploaded_files
             )
 
-        st.sidebar.success(status)
+        st.session_state["upload_status"] = status
 
         st.rerun()
 
+    else:
+
+        st.warning("Please select PDF files.")
+
+if "upload_status" in st.session_state:
+
+    st.subheader("📤 Upload Status")
+
+    st.info(st.session_state["upload_status"])
+# ---------------- DOCUMENT INFORMATION ----------------
+
+st.divider()
+
+st.header("📚 Document Information")
+
+st.write("### Uploaded PDF Documents")
+
+document_names = get_pdf_names()
+
+if document_names:
+
+    for filename in document_names:
+
+        st.write("📄", filename)
+
 else:
 
-    st.sidebar.info("No PDF documents available.")
+    st.warning("No PDF documents uploaded.")
 
-# ---------------- DASHBOARD ----------------
-
-col1, col2 = st.columns(2)
-
-with col1:
-
-    st.metric(
-        "Total PDF Documents",
-        get_pdf_count()
-    )
-
-with col2:
-
-    st.metric(
-        "Total Searchable Chunks",
-        len(master_page_chunks)
-    )
-
-st.subheader("📚 Uploaded Documents")
+st.write("### Document Details")
 
 st.dataframe(
     get_document_table(),
     use_container_width=True,
     hide_index=True
 )
+
+st.write("### Document Statistics")
+
+col1, col2 = st.columns(2)
+
+with col1:
+    st.metric("Total PDF Files", get_pdf_count())
+
+with col2:
+    st.metric(
+        "Total Searchable Chunks",
+        len(master_page_chunks)
+    )
+    # Document Information
+st.subheader("📚 Document Information")
+
+if master_page_chunks:
+    document_names = sorted(set(
+        chunk["source"] for chunk in master_page_chunks
+    ))
+
+    document_data = []
+
+    for filename in document_names:
+        pages = [
+            chunk for chunk in master_page_chunks
+            if chunk["source"] == filename
+        ]
+
+        document_data.append({
+            "PDF Name": filename,
+            "Total Chunks": len(pages)
+        })
+
+    df = pd.DataFrame(document_data)
+
+    st.dataframe(
+        df,
+        use_container_width=True,
+        hide_index=True
+    )
+
+else:
+    st.info("No PDF documents uploaded yet.")
