@@ -6,3 +6,4 @@ rank-bm25
 google-genai
 python-dotenv
 numpy
+gradio
