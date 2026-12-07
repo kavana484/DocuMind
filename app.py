@@ -215,7 +215,7 @@ def load_existing_documents():
 
     master_page_chunks = []
 
-    for filename in os.listdir(DOCUMENT_FOLDER):
+    for filename in sorted(os.listdir(DOCUMENT_FOLDER)):
 
         if filename.lower().endswith(".pdf"):
 
