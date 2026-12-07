@@ -4,7 +4,7 @@ import re
 import shutil
 import numpy as np
 import pandas as pd
-import gradio as gr
+import streamlit as st
 import faiss
 
 from pathlib import Path
@@ -26,7 +26,7 @@ DOCUMENT_FOLDER.mkdir(exist_ok=True)
 env_path = BASE_DIR / ".env"
 load_dotenv(dotenv_path=env_path, override=True)
 
-GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
+GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
 GEMINI_MODEL = os.getenv(
     "GEMINI_MODEL",
     "gemini-3.5-flash-lite"
