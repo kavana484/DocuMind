@@ -1027,14 +1027,13 @@ if st.sidebar.button("Upload PDFs"):
 
         st.warning("Please select PDF files.")
 
-if "upload_status" in st.session_state:
+# Upload Status
+st.subheader("📤 Upload Status")
 
-    st.subheader("📤 Upload Status")
+if "upload_status" not in st.session_state:
+    st.session_state["upload_status"] = "No documents uploaded yet."
 
-    st.info(st.session_state["upload_status"])
-# Document Information
-st.subheader("📚 Document Information")
-
+st.info(st.session_state["upload_status"])
 if master_page_chunks:
 
     document_data = {}
