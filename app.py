@@ -1,7 +1,6 @@
 
 import os
 import re
-import shutil
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -16,26 +15,37 @@ from google import genai
 
 
 # =====================================================
-# 1. CONFIGURATION
+# 1. STREAMLIT CONFIGURATION
 # =====================================================
+
+st.set_page_config(
+    page_title="DocuMind",
+    page_icon="📚",
+    layout="wide"
+)
 
 BASE_DIR = Path(__file__).resolve().parent
 DOCUMENT_FOLDER = BASE_DIR / "documents"
 DOCUMENT_FOLDER.mkdir(exist_ok=True)
 
-env_path = BASE_DIR / ".env"
-load_dotenv(dotenv_path=env_path, override=True)
+load_dotenv(BASE_DIR / ".env", override=True)
 
-GEMINI_API_KEY = st.secrets["GEMINI_API_KEY"]
-GEMINI_MODEL = os.getenv(
-    "GEMINI_MODEL",
-    "gemini-3.5-flash-lite"
-)
+try:
+    GEMINI_API_KEY = st.secrets.get("GEMINI_API_KEY", "")
+    GEMINI_MODEL = st.secrets.get(
+        "GEMINI_MODEL",
+        os.getenv("GEMINI_MODEL", "gemini-3.5-flash-lite")
+    )
+except Exception:
+    GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+    GEMINI_MODEL = os.getenv(
+        "GEMINI_MODEL",
+        "gemini-3.5-flash-lite"
+    )
 
 if not GEMINI_API_KEY:
-    raise ValueError(
-        "GEMINI_API_KEY not found. Check your .env file."
-    )
+    st.error("Gemini API key not found. Configure GEMINI_API_KEY in Streamlit Secrets.")
+    st.stop()
 
 client = genai.Client(api_key=GEMINI_API_KEY)
 
@@ -43,29 +53,25 @@ CHUNK_SIZE = 500
 CHUNK_OVERLAP = 50
 TOP_K = 5
 
-print("DocuMind configuration loaded.")
-print("API key loaded:", bool(GEMINI_API_KEY))
-
 
 # =====================================================
 # 2. LOAD EMBEDDING MODEL
 # =====================================================
 
-print("Loading embedding model...")
+@st.cache_resource
+def load_embedding_model():
+    return SentenceTransformer("all-MiniLM-L6-v2")
 
-embedding_model = SentenceTransformer(
-    "all-MiniLM-L6-v2"
-)
 
-print("Embedding model loaded successfully!")
+with st.spinner("Loading DocuMind AI model..."):
+    embedding_model = load_embedding_model()
 
 
 # =====================================================
-# 3. GLOBAL VARIABLES
+# 3. GLOBAL INDEX VARIABLES
 # =====================================================
 
 master_page_chunks = []
-
 master_vectors = None
 master_index = None
 master_bm25 = None
@@ -73,15 +79,11 @@ master_tokenized_corpus = []
 
 
 # =====================================================
-# 4. TEXT TOKENIZATION
+# 4. TOKENIZATION
 # =====================================================
 
 def tokenize_text(text):
-
-    return re.findall(
-        r"\b\w+\b",
-        text.lower()
-    )
+    return re.findall(r"\b\w+\b", text.lower())
 
 
 # =====================================================
@@ -94,10 +96,7 @@ def extract_pdf_text(pdf_path):
 
     reader = PdfReader(str(pdf_path))
 
-    for page_number, page in enumerate(
-        reader.pages,
-        start=1
-    ):
+    for page_number, page in enumerate(reader.pages, start=1):
 
         text = page.extract_text()
 
@@ -128,7 +127,6 @@ def create_chunks(pages):
         while start < len(text):
 
             end = start + CHUNK_SIZE
-
             chunk_text = text[start:end].strip()
 
             if chunk_text:
@@ -145,7 +143,7 @@ def create_chunks(pages):
 
 
 # =====================================================
-# 7. REBUILD FAISS AND BM25
+# 7. REBUILD FAISS AND BM25 INDEXES
 # =====================================================
 
 def rebuild_master_indexes():
@@ -162,11 +160,7 @@ def rebuild_master_indexes():
         master_bm25 = None
         master_tokenized_corpus = []
 
-        print("No documents available.")
-
         return
-
-    print("Rebuilding FAISS and BM25 indexes...")
 
     all_texts = [
         chunk["content"]
@@ -175,7 +169,7 @@ def rebuild_master_indexes():
 
     embeddings = embedding_model.encode(
         all_texts,
-        show_progress_bar=True
+        show_progress_bar=False
     )
 
     master_vectors = np.asarray(
@@ -200,10 +194,6 @@ def rebuild_master_indexes():
         master_tokenized_corpus
     )
 
-    print("Indexes rebuilt successfully!")
-    print("FAISS chunks:", master_index.ntotal)
-    print("BM25 chunks:", len(master_tokenized_corpus))
-
 
 # =====================================================
 # 8. LOAD EXISTING DOCUMENTS
@@ -215,34 +205,29 @@ def load_existing_documents():
 
     master_page_chunks = []
 
-    for filename in sorted(os.listdir(DOCUMENT_FOLDER)):
+    for pdf_path in sorted(DOCUMENT_FOLDER.glob("*.pdf")):
 
-        if filename.lower().endswith(".pdf"):
+        try:
 
-            pdf_path = DOCUMENT_FOLDER / filename
+            pages = extract_pdf_text(pdf_path)
+            chunks = create_chunks(pages)
 
-            try:
+            master_page_chunks.extend(chunks)
 
-                pages = extract_pdf_text(pdf_path)
+            print(
+                pdf_path.name,
+                "loaded:",
+                len(chunks),
+                "chunks"
+            )
 
-                chunks = create_chunks(pages)
+        except Exception as error:
 
-                master_page_chunks.extend(chunks)
-
-                print(
-                    filename,
-                    "loaded:",
-                    len(chunks),
-                    "chunks"
-                )
-
-            except Exception as error:
-
-                print(
-                    "Document loading error:",
-                    filename,
-                    error
-                )
+            print(
+                "Document loading error:",
+                pdf_path.name,
+                error
+            )
 
     rebuild_master_indexes()
 
@@ -290,13 +275,11 @@ def format_history(history):
 def rewrite_query(query, history):
 
     if not history:
-
         return query
 
     history_text = format_history(history)
 
     if not history_text.strip():
-
         return query
 
     prompt = f"""
@@ -307,22 +290,14 @@ standalone question suitable for searching
 PDF documents.
 
 Use conversation history to understand
-references such as:
-- it
-- its
-- this
-- that
-- they
-- those
-- the second concept
+references such as it, this, that and they.
 
 Rules:
 1. Preserve the original meaning.
 2. Do not answer the question.
 3. Do not add unsupported information.
 4. Return only the rewritten question.
-5. If the question is already clear,
-   return it unchanged.
+5. If already clear, return it unchanged.
 
 CONVERSATION HISTORY:
 {history_text}
@@ -348,33 +323,27 @@ REWRITTEN QUESTION:
 
         rewritten = rewritten.strip('"').strip("'")
 
-        if not rewritten:
-            return query
-
-        print("Original query:", query)
-        print("Rewritten query:", rewritten)
-
-        return rewritten
+        return rewritten or query
 
     except Exception as error:
 
         print("Query rewriting error:", error)
-
         return query
 
 
 # =====================================================
-# 11. DOCUMENT SOURCE FILTERING
+# 11. DOCUMENT FILTERING
 # =====================================================
 
+def get_pdf_names():
+
+    return sorted([
+        path.name
+        for path in DOCUMENT_FOLDER.glob("*.pdf")
+    ])
+
+
 def get_document_filter(query):
-
-    """
-    If the user explicitly mentions an uploaded
-    PDF name, restrict retrieval to that document.
-
-    Otherwise, search across all uploaded PDFs.
-    """
 
     normalized_query = " ".join(
         tokenize_text(query)
@@ -397,11 +366,7 @@ def get_document_filter(query):
 
             matching_files.append(filename)
 
-    if matching_files:
-
-        return matching_files
-
-    return None
+    return matching_files or None
 
 
 # =====================================================
@@ -411,12 +376,9 @@ def get_document_filter(query):
 def master_hybrid_search(query):
 
     if master_index is None or master_bm25 is None:
-
         return []
 
     total_chunks = len(master_page_chunks)
-
-    # Optional document filtering
 
     selected_documents = get_document_filter(query)
 
@@ -433,14 +395,11 @@ def master_hybrid_search(query):
         candidate_indices = list(range(total_chunks))
 
     if not candidate_indices:
-
         return []
 
     # FAISS semantic search
 
-    query_embedding = embedding_model.encode(
-        [query]
-    )
+    query_embedding = embedding_model.encode([query])
 
     query_vector = np.asarray(
         query_embedding,
@@ -510,8 +469,6 @@ def master_hybrid_search(query):
         for index in ranked_indices[:TOP_K]
     ]
 
-    print("Retrieved chunks:", len(results))
-
     return results
 
 
@@ -531,8 +488,6 @@ def generate_master_answer(
             "I could not find relevant information "
             "in the uploaded documents."
         )
-
-    # Build document context
 
     context_parts = []
 
@@ -555,34 +510,17 @@ Content:
 You are DocuMind, an enterprise document
 intelligence assistant.
 
-Your job is to answer questions using
-the uploaded PDF document context.
+Answer questions using the uploaded PDF context.
 
 IMPORTANT RULES:
 
-1. Use ONLY the provided document context
+1. Use only the provided document context
    for factual document answers.
-
 2. Do not invent facts or citations.
-
-3. If the answer is unavailable in the
-   context, clearly say that it is not
-   available in the retrieved documents.
-
-4. Use conversation history to understand
-   follow-up questions.
-
-5. Resolve words such as "it", "its",
-   "this", "that" and "they" using history.
-
-6. Give clear explanations.
-
-7. Use simple examples when requested.
-
-8. Do not confuse different documents.
-
-9. Do not claim information comes from a
-   document if it is not in the context.
+3. If the answer is unavailable, say so.
+4. Use conversation history for follow-up questions.
+5. Give clear explanations.
+6. Do not confuse different documents.
 
 CONVERSATION HISTORY:
 {history_text}
@@ -605,8 +543,6 @@ ANSWER:
         "Sorry, I could not generate an answer."
     )
 
-    # Add citations from retrieved documents
-
     citations = sorted({
         f"{chunk['filename']} - Page {chunk['page']}"
         for chunk in retrieved_chunks
@@ -615,7 +551,6 @@ ANSWER:
     answer += "\n\n**Sources:**\n"
 
     for citation in citations:
-
         answer += f"- {citation}\n"
 
     return answer
@@ -628,7 +563,6 @@ ANSWER:
 def master_chat(message, history):
 
     if not message or not message.strip():
-
         return "Please enter a question."
 
     if not master_page_chunks:
@@ -642,20 +576,14 @@ def master_chat(message, history):
 
     try:
 
-        # Step 1: Rewrite follow-up question
-
         search_query = rewrite_query(
             message,
             history
         )
 
-        # Step 2: Retrieve relevant chunks
-
         retrieved_chunks = master_hybrid_search(
             search_query
         )
-
-        # Step 3: Generate answer
 
         answer = generate_master_answer(
             message,
@@ -679,17 +607,7 @@ def master_chat(message, history):
 # 15. DOCUMENT INFORMATION
 # =====================================================
 
-def get_pdf_names():
-
-    return sorted([
-        filename
-        for filename in os.listdir(DOCUMENT_FOLDER)
-        if filename.lower().endswith(".pdf")
-    ])
-
-
 def get_pdf_count():
-
     return len(get_pdf_names())
 
 
@@ -698,7 +616,6 @@ def get_document_list():
     names = get_pdf_names()
 
     if not names:
-
         return "No PDFs uploaded."
 
     return "\n".join(names)
@@ -718,12 +635,12 @@ def get_document_table():
 
         rows.append({
             "PDF Name": filename,
-            "Chunks": count
+            "Total Chunks": count
         })
 
     return pd.DataFrame(
         rows,
-        columns=["PDF Name", "Chunks"]
+        columns=["PDF Name", "Total Chunks"]
     )
 
 
@@ -736,65 +653,48 @@ def upload_and_refresh_dashboard(files):
     global master_page_chunks
 
     if not files:
+        return "Please select at least one PDF."
 
-        return (
-            "Please select a PDF file.",
-            get_document_list(),
-            len(master_page_chunks),
-            get_pdf_count(),
-            gr.update(choices=get_pdf_names()),
-            get_document_table()
-        )
-
-    added_files = 0
-    new_chunks = 0
     messages = []
+    successful_uploads = 0
 
-    for file in files:
+    for uploaded_file in files:
 
-        source_path = (
-            file
-            if isinstance(file, str)
-            else file.name
-        )
+        filename = Path(uploaded_file.name).name
 
-        filename = os.path.basename(source_path)
+        if not filename.lower().endswith(".pdf"):
+
+            messages.append(
+                f"❌ {filename}: Not a PDF file."
+            )
+            continue
 
         destination_path = DOCUMENT_FOLDER / filename
 
+        temporary_path = DOCUMENT_FOLDER / (
+            filename + ".uploading"
+        )
+
         try:
 
-            # Copy PDF into document folder
+            # Save Streamlit uploaded bytes
 
-            if os.path.abspath(source_path) != os.path.abspath(
-                str(destination_path)
-            ):
-
-                shutil.copy2(
-                    source_path,
-                    destination_path
-                )
-
-            # Extract text
-
-            pages = extract_pdf_text(
-                destination_path
+            temporary_path.write_bytes(
+                uploaded_file.getvalue()
             )
+
+            # Extract PDF text before replacing
+            # any existing document
+
+            pages = extract_pdf_text(temporary_path)
 
             if not pages:
 
                 messages.append(
-                    f"{filename}: No readable text found."
+                    f"❌ {filename}: No readable text found."
                 )
 
-                # Do not overwrite an existing indexed
-                # document with an unreadable PDF.
-                if not any(
-                    c["filename"] == filename
-                    for c in master_page_chunks
-                ):
-                    destination_path.unlink(missing_ok=True)
-
+                temporary_path.unlink(missing_ok=True)
                 continue
 
             chunks = create_chunks(pages)
@@ -802,13 +702,20 @@ def upload_and_refresh_dashboard(files):
             if not chunks:
 
                 messages.append(
-                    f"{filename}: No chunks created."
+                    f"❌ {filename}: No chunks created."
                 )
 
+                temporary_path.unlink(missing_ok=True)
                 continue
 
-            # Prevent duplicate indexing.
-            # Re-uploading replaces the old indexed version.
+            # Replace old PDF only after successful extraction
+
+            os.replace(
+                temporary_path,
+                destination_path
+            )
+
+            # Remove old chunks for this document
 
             master_page_chunks = [
                 chunk
@@ -816,68 +723,59 @@ def upload_and_refresh_dashboard(files):
                 if chunk["filename"] != filename
             ]
 
+            # Add new chunks
+
             master_page_chunks.extend(chunks)
 
-            added_files += 1
-            new_chunks += len(chunks)
+            successful_uploads += 1
 
             messages.append(
-                f"{filename}: Added {len(chunks)} chunks."
+                f"✅ {filename}: Successfully uploaded "
+                f"({len(chunks)} chunks)."
             )
 
         except Exception as error:
 
+            temporary_path.unlink(missing_ok=True)
+
             messages.append(
-                f"{filename}: Error - {error}"
+                f"❌ {filename}: Upload failed - {error}"
             )
 
-    # Rebuild both indexes
+    # Rebuild indexes after processing all PDFs
 
     rebuild_master_indexes()
 
     status = (
-        f"Processed {added_files} PDF file(s).\n"
-        f"New chunks: {new_chunks}\n"
-        f"Total searchable chunks: {len(master_page_chunks)}\n\n"
+        f"Upload completed: {successful_uploads} "
+        f"successful file(s).\n\n"
         + "\n".join(messages)
+        + f"\n\nTotal PDFs: {get_pdf_count()}"
+        + f"\nTotal searchable chunks: {len(master_page_chunks)}"
     )
 
-    return (
-        status,
-        get_document_list(),
-        len(master_page_chunks),
-        get_pdf_count(),
-        gr.update(choices=get_pdf_names()),
-        get_document_table()
-    )
+    return status
 
 
 # =====================================================
 # 17. PDF DELETE FUNCTION
 # =====================================================
 
-def delete_and_refresh_dashboard(filename):
+def delete_document(filename):
 
     global master_page_chunks
 
     if not filename:
-
-        return (
-            "Please select a PDF to delete.",
-            get_document_list(),
-            len(master_page_chunks),
-            get_pdf_count(),
-            gr.update(choices=get_pdf_names()),
-            get_document_table()
-        )
+        return "Please select a PDF to delete."
 
     file_path = DOCUMENT_FOLDER / filename
 
     try:
 
-        if file_path.exists():
+        if not file_path.exists():
+            return "Document does not exist."
 
-            file_path.unlink()
+        file_path.unlink()
 
         master_page_chunks = [
             chunk
@@ -887,67 +785,24 @@ def delete_and_refresh_dashboard(filename):
 
         rebuild_master_indexes()
 
-        status = f"Successfully deleted: {filename}"
+        return f"Successfully deleted: {filename}"
 
     except Exception as error:
 
-        status = f"Delete error: {error}"
-
-    return (
-        status,
-        get_document_list(),
-        len(master_page_chunks),
-        get_pdf_count(),
-        gr.update(choices=get_pdf_names()),
-        get_document_table()
-    )
+        return f"Delete failed: {error}"
 
 
 # =====================================================
 # 18. LOAD DOCUMENTS AT STARTUP
 # =====================================================
 
-print("Loading existing documents...")
+with st.spinner("Loading existing PDF documents..."):
+    load_existing_documents()
 
-load_existing_documents()
 
-print("DocuMind initialization completed!")
-# =====================================================
-# CHAT RESPONSE FUNCTION
-# =====================================================
-
-def respond(message, history):
-
-    if not message or not message.strip():
-        return history or [], ""
-
-    history = history or []
-
-    # Send conversation history to master_chat
-    answer = master_chat(message, history)
-
-    # Gradio 6 message format
-    updated_history = history + [
-        {
-            "role": "user",
-            "content": message
-        },
-        {
-            "role": "assistant",
-            "content": str(answer)
-        }
-    ]
-
-    return updated_history, ""
 # =====================================================
 # 19. STREAMLIT DASHBOARD
 # =====================================================
-
-st.set_page_config(
-    page_title="DocuMind",
-    page_icon="📚",
-    layout="wide"
-)
 
 st.title("📚 DocuMind")
 
@@ -955,43 +810,51 @@ st.caption(
     "Enterprise Retrieval-Augmented Document Intelligence Assistant"
 )
 
-# ---------------- SIDEBAR ----------------
+st.divider()
+
+
+# =====================================================
+# 20. SIDEBAR - DOCUMENT MANAGEMENT
+# =====================================================
 
 st.sidebar.title("📁 Document Management")
 
+st.sidebar.subheader("📤 Upload Documents")
+
 uploaded_files = st.sidebar.file_uploader(
-    "Upload PDF Documents",
+    "Choose PDF files",
     type=["pdf"],
-    accept_multiple_files=True
+    accept_multiple_files=True,
+    key="pdf_upload"
 )
 
-if st.sidebar.button("📤 Upload PDFs"):
+if st.sidebar.button(
+    "📤 Upload PDFs",
+    use_container_width=True
+):
 
     if uploaded_files:
 
-        with st.spinner("Processing documents..."):
+        with st.spinner("Processing PDF documents..."):
 
-            status = upload_and_refresh_dashboard(
+            upload_result = upload_and_refresh_dashboard(
                 uploaded_files
             )
 
-            st.session_state["upload_status"] = str(status)
-
-        st.success("Upload processing completed!")
-        st.rerun()
-
-    else:
-        st.warning("Please select at least one PDF file.")
-
-        st.sidebar.success(status)
+            st.session_state["upload_status"] = upload_result
 
         st.rerun()
 
     else:
 
-        st.sidebar.warning("Please select PDF files.")
+        st.sidebar.warning(
+            "Please select PDF files first."
+        )
 
-# ---------------- DELETE PDF ----------------
+
+# =====================================================
+# 21. SIDEBAR - DELETE PDF
+# =====================================================
 
 st.sidebar.divider()
 
@@ -1003,94 +866,144 @@ if pdf_names:
 
     selected_pdf = st.sidebar.selectbox(
         "Select document",
-        pdf_names
+        pdf_names,
+        key="delete_pdf"
     )
 
-  # ---------------- PDF UPLOAD ----------------
+    if st.sidebar.button(
+        "🗑️ Delete Selected PDF",
+        use_container_width=True
+    ):
 
-st.sidebar.subheader("📤 Upload Documents")
+        delete_result = delete_document(selected_pdf)
 
-uploaded_files = st.sidebar.file_uploader(
-    "Choose PDF files",
-    type=["pdf"],
-    accept_multiple_files=True,
-    key="pdf_upload"
-)
-
-if st.sidebar.button("Upload PDFs"):
-
-    if uploaded_files:
-
-        with st.spinner("Processing PDFs..."):
-
-            status = upload_and_refresh_dashboard(
-                uploaded_files
-            )
-
-        st.session_state["upload_status"] = status
+        st.session_state["delete_status"] = delete_result
 
         st.rerun()
 
-    else:
+else:
 
-        st.warning("Please select PDF files.")
+    st.sidebar.info("No PDF documents available.")
 
-# Upload Status
+
+# =====================================================
+# 22. DASHBOARD METRICS
+# =====================================================
+
+st.subheader("📊 Dashboard Overview")
+
+col1, col2, col3 = st.columns(3)
+
+with col1:
+
+    st.metric(
+        "Total PDF Documents",
+        get_pdf_count()
+    )
+
+with col2:
+
+    st.metric(
+        "Total Searchable Chunks",
+        len(master_page_chunks)
+    )
+
+with col3:
+
+    st.metric(
+        "Search Engine",
+        "FAISS + BM25"
+    )
+
+
+# =====================================================
+# 23. UPLOAD STATUS
+# =====================================================
+
+st.divider()
+
 st.subheader("📤 Upload Status")
 
 if "upload_status" not in st.session_state:
-    st.session_state["upload_status"] = "No documents uploaded yet."
+
+    st.session_state["upload_status"] = (
+        "No documents uploaded yet."
+    )
 
 st.info(st.session_state["upload_status"])
+
+
+# =====================================================
+# 24. DELETE STATUS
+# =====================================================
+
+if "delete_status" in st.session_state:
+
+    st.subheader("🗑️ Delete Status")
+
+    st.info(st.session_state["delete_status"])
+
+
+# =====================================================
+# 25. DOCUMENT INFORMATION
+# =====================================================
+
+st.divider()
+
+st.subheader("📚 Document Information")
+
 if master_page_chunks:
 
-    document_data = {}
-
-    for chunk in master_page_chunks:
-
-        filename = (
-            chunk.get("source")
-            or chunk.get("filename")
-            or chunk.get("file_name")
-            or chunk.get("document")
-            or "Unknown PDF"
-        )
-
-        document_data[filename] = document_data.get(filename, 0) + 1
-
-    df = pd.DataFrame([
-        {
-            "PDF Name": filename,
-            "Total Chunks": count
-        }
-        for filename, count in document_data.items()
-    ])
+    document_table = get_document_table()
 
     st.dataframe(
-        df,
+        document_table,
         use_container_width=True,
         hide_index=True
     )
 
 else:
+
     st.info("No PDF documents uploaded yet.")
-    # Ask Questions Section
+
+
+# =====================================================
+# 26. CHATBOT
+# =====================================================
+
 st.divider()
+
 st.header("💬 Ask Questions")
-st.write("Ask questions about your uploaded PDF documents.")
+
+st.write(
+    "Ask questions about your uploaded PDF documents."
+)
 
 if "messages" not in st.session_state:
+
     st.session_state.messages = []
 
-# Display chat history
+
+# Display previous messages
+
 for message in st.session_state.messages:
+
     with st.chat_message(message["role"]):
+
         st.markdown(message["content"])
 
+
 # Chat input
-user_question = st.chat_input("Ask a question about your documents...")
+
+user_question = st.chat_input(
+    "Ask a question about your documents..."
+)
+
 
 if user_question:
+
+    # Save user message
+
     st.session_state.messages.append({
         "role": "user",
         "content": user_question
@@ -1099,12 +1012,49 @@ if user_question:
     with st.chat_message("user"):
         st.markdown(user_question)
 
+    # Generate assistant response
+
     with st.chat_message("assistant"):
-        with st.spinner("Searching documents..."):
-            answer = master_chat(user_question, st.session_state.messages[:-1])
+
+        with st.spinner("Searching documents and generating answer..."):
+
+            history = st.session_state.messages[:-1]
+
+            answer = master_chat(
+                user_question,
+                history
+            )
+
             st.markdown(answer)
+
+    # Save assistant message
 
     st.session_state.messages.append({
         "role": "assistant",
         "content": answer
     })
+
+
+# =====================================================
+# 27. CLEAR CHAT
+# =====================================================
+
+if st.session_state.messages:
+
+    if st.button("🗑️ Clear Chat"):
+
+        st.session_state.messages = []
+
+        st.rerun()
+
+
+# =====================================================
+# 28. FOOTER
+# =====================================================
+
+st.divider()
+
+st.caption(
+    "DocuMind | AI-Powered Document Intelligence | "
+    "Powered by Gemini, FAISS and BM25"
+)
