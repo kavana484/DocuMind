@@ -1032,68 +1032,32 @@ if "upload_status" in st.session_state:
     st.subheader("📤 Upload Status")
 
     st.info(st.session_state["upload_status"])
-# ---------------- DOCUMENT INFORMATION ----------------
-
-st.divider()
-
-st.header("📚 Document Information")
-
-st.write("### Uploaded PDF Documents")
-
-document_names = get_pdf_names()
-
-if document_names:
-
-    for filename in document_names:
-
-        st.write("📄", filename)
-
-else:
-
-    st.warning("No PDF documents uploaded.")
-
-st.write("### Document Details")
-
-st.dataframe(
-    get_document_table(),
-    use_container_width=True,
-    hide_index=True
-)
-
-st.write("### Document Statistics")
-
-col1, col2 = st.columns(2)
-
-with col1:
-    st.metric("Total PDF Files", get_pdf_count())
-
-with col2:
-    st.metric(
-        "Total Searchable Chunks",
-        len(master_page_chunks)
-    )
-    # Document Information
+# Document Information
 st.subheader("📚 Document Information")
 
 if master_page_chunks:
-    document_names = sorted(set(
-        chunk["source"] for chunk in master_page_chunks
-    ))
 
-    document_data = []
+    document_data = {}
 
-    for filename in document_names:
-        pages = [
-            chunk for chunk in master_page_chunks
-            if chunk["source"] == filename
-        ]
+    for chunk in master_page_chunks:
 
-        document_data.append({
+        filename = (
+            chunk.get("source")
+            or chunk.get("filename")
+            or chunk.get("file_name")
+            or chunk.get("document")
+            or "Unknown PDF"
+        )
+
+        document_data[filename] = document_data.get(filename, 0) + 1
+
+    df = pd.DataFrame([
+        {
             "PDF Name": filename,
-            "Total Chunks": len(pages)
-        })
-
-    df = pd.DataFrame(document_data)
+            "Total Chunks": count
+        }
+        for filename, count in document_data.items()
+    ])
 
     st.dataframe(
         df,
