@@ -1067,3 +1067,37 @@ if master_page_chunks:
 
 else:
     st.info("No PDF documents uploaded yet.")
+    # Ask Questions Section
+st.divider()
+st.header("💬 Ask Questions")
+st.write("Ask questions about your uploaded PDF documents.")
+
+if "messages" not in st.session_state:
+    st.session_state.messages = []
+
+# Display chat history
+for message in st.session_state.messages:
+    with st.chat_message(message["role"]):
+        st.markdown(message["content"])
+
+# Chat input
+user_question = st.chat_input("Ask a question about your documents...")
+
+if user_question:
+    st.session_state.messages.append({
+        "role": "user",
+        "content": user_question
+    })
+
+    with st.chat_message("user"):
+        st.markdown(user_question)
+
+    with st.chat_message("assistant"):
+        with st.spinner("Searching documents..."):
+            answer = master_chat(user_question, st.session_state.messages[:-1])
+            st.markdown(answer)
+
+    st.session_state.messages.append({
+        "role": "assistant",
+        "content": answer
+    })
