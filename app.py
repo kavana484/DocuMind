@@ -939,7 +939,6 @@ def respond(message, history):
     ]
 
     return updated_history, ""
-
 # =====================================================
 # 19. STREAMLIT DASHBOARD
 # =====================================================
@@ -952,25 +951,91 @@ st.set_page_config(
 
 st.title("📚 DocuMind")
 
-st.subheader(
+st.caption(
     "Enterprise Retrieval-Augmented Document Intelligence Assistant"
 )
 
-st.success("DocuMind is running with Streamlit!")
+# ---------------- SIDEBAR ----------------
 
-st.metric(
-    "Total PDF Documents",
-    get_pdf_count()
+st.sidebar.title("📁 Document Management")
+
+uploaded_files = st.sidebar.file_uploader(
+    "Upload PDF Documents",
+    type=["pdf"],
+    accept_multiple_files=True
 )
 
-st.metric(
-    "Total Searchable Chunks",
-    len(master_page_chunks)
-)
+if st.sidebar.button("📤 Upload PDFs"):
 
-st.subheader("Uploaded Documents")
+    if uploaded_files:
+
+        with st.spinner("Processing documents..."):
+
+            status = upload_and_refresh_dashboard(
+                uploaded_files
+            )
+
+        st.sidebar.success(status)
+
+        st.rerun()
+
+    else:
+
+        st.sidebar.warning("Please select PDF files.")
+
+# ---------------- DELETE PDF ----------------
+
+st.sidebar.divider()
+
+st.sidebar.subheader("🗑️ Delete PDF")
+
+pdf_names = get_pdf_names()
+
+if pdf_names:
+
+    selected_pdf = st.sidebar.selectbox(
+        "Select document",
+        pdf_names
+    )
+
+    if st.sidebar.button("Delete Selected PDF"):
+
+        with st.spinner("Deleting document..."):
+
+            status = delete_and_refresh_dashboard(
+                selected_pdf
+            )
+
+        st.sidebar.success(status)
+
+        st.rerun()
+
+else:
+
+    st.sidebar.info("No PDF documents available.")
+
+# ---------------- DASHBOARD ----------------
+
+col1, col2 = st.columns(2)
+
+with col1:
+
+    st.metric(
+        "Total PDF Documents",
+        get_pdf_count()
+    )
+
+with col2:
+
+    st.metric(
+        "Total Searchable Chunks",
+        len(master_page_chunks)
+    )
+
+st.subheader("📚 Uploaded Documents")
 
 st.dataframe(
     get_document_table(),
-    use_container_width=True
+    use_container_width=True,
+    hide_index=True
 )
