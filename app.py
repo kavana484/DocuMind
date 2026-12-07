@@ -940,181 +940,37 @@ def respond(message, history):
 
     return updated_history, ""
 
-
-
 # =====================================================
-# 19. GRADIO DASHBOARD
+# 19. STREAMLIT DASHBOARD
 # =====================================================
 
-with gr.Blocks(
-    title="DocuMind - Enterprise Document Intelligence"
-) as demo:
+st.set_page_config(
+    page_title="DocuMind",
+    page_icon="📚",
+    layout="wide"
+)
 
-    gr.Markdown(
-        """
-        # 📚 DocuMind
+st.title("📚 DocuMind")
 
-        ### Enterprise Retrieval-Augmented
-        ### Document Intelligence Assistant
+st.subheader(
+    "Enterprise Retrieval-Augmented Document Intelligence Assistant"
+)
 
-        Upload your PDF documents and ask questions
-        using AI-powered document intelligence.
+st.success("DocuMind is running with Streamlit!")
 
-        **Powered by Gemini | FAISS | BM25 | Gradio**
-        """
-    )
+st.metric(
+    "Total PDF Documents",
+    get_pdf_count()
+)
 
-    # -------------------------------------------------
-    # UPLOAD TAB
-    # -------------------------------------------------
+st.metric(
+    "Total Searchable Chunks",
+    len(master_page_chunks)
+)
 
-    with gr.Tab("📤 Upload PDFs"):
+st.subheader("Uploaded Documents")
 
-        gr.Markdown("## Upload Documents")
-
-        pdf_upload = gr.File(
-            label="Select PDF files",
-            file_types=[".pdf"],
-            file_count="multiple",
-            type="filepath"
-        )
-
-        upload_button = gr.Button(
-            "Upload PDFs",
-            variant="primary"
-        )
-
-        upload_status = gr.Textbox(
-            label="Upload Status",
-            lines=6,
-            interactive=False
-        )
-
-    # -------------------------------------------------
-    # DELETE TAB
-    # -------------------------------------------------
-
-    with gr.Tab("🗑️ Delete PDF"):
-
-        gr.Markdown("## Manage Documents")
-
-        delete_dropdown = gr.Dropdown(
-            choices=get_pdf_names(),
-            label="Select PDF to delete"
-        )
-
-        delete_button = gr.Button(
-            "Delete PDF",
-            variant="stop"
-        )
-
-        delete_status = gr.Textbox(
-            label="Delete Status",
-            interactive=False
-        )
-    # -------------------------------------------------
-    # DOCUMENT INFORMATION TAB
-    # -------------------------------------------------
-
-    with gr.Tab("📚 Document Information"):
-
-        gr.Markdown("## Document Dashboard")
-
-        document_list = gr.Textbox(
-            label="Uploaded Documents",
-            value=get_document_list(),
-            lines=6,
-            interactive=False
-        )
-
-        with gr.Row():
-
-            total_chunks = gr.Number(
-                label="Total Searchable Chunks",
-                value=len(master_page_chunks),
-                interactive=False
-            )
-
-            total_files = gr.Number(
-                label="Total PDF Files",
-                value=get_pdf_count(),
-                interactive=False
-            )
-
-        document_table = gr.Dataframe(
-            value=get_document_table(),
-            label="Document Details",
-            interactive=False
-        )
-    # -------------------------------------------------
-    # CONNECT UPLOAD BUTTON
-    # -------------------------------------------------
-
-    upload_button.click(
-        fn=upload_and_refresh_dashboard,
-        inputs=[pdf_upload],
-        outputs=[
-            upload_status,
-            document_list,
-            total_chunks,
-            total_files,
-            delete_dropdown,
-            document_table
-        ]
-    )
-    delete_button.click(
-        fn=delete_and_refresh_dashboard,
-        inputs=[delete_dropdown],
-        outputs=[
-            delete_status,
-            document_list,
-            total_chunks,
-            total_files,
-            delete_dropdown,
-            document_table
-        ]
-    )
-    # -------------------------------------------------
-    # ASK QUESTIONS TAB
-    # -------------------------------------------------
-    with gr.Tab("💬 Ask Questions"):
-
-        chatbot = gr.Chatbot(
-            label="Conversation",
-            height=500
-        )
-
-        message = gr.Textbox(
-            placeholder="Ask a question about your documents...",
-            label="Your Question"
-        )
-
-        with gr.Row():
-
-            send_btn = gr.Button(
-                "Send",
-                variant="primary"
-            )
-
-            clear_btn = gr.Button("Clear Chat")
-
-        send_btn.click(
-            fn=respond,
-            inputs=[message, chatbot],
-            outputs=[chatbot, message]
-        )
-
-        message.submit(
-            fn=respond,
-            inputs=[message, chatbot],
-            outputs=[chatbot, message]
-        )
-
-        clear_btn.click(
-            fn=lambda: ([], ""),
-            inputs=None,
-            outputs=[chatbot, message]
-        )
-
-
-demo.launch()
+st.dataframe(
+    get_document_table(),
+    use_container_width=True
+)
