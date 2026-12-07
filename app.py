@@ -975,6 +975,14 @@ if st.sidebar.button("📤 Upload PDFs"):
                 uploaded_files
             )
 
+            st.session_state["upload_status"] = str(status)
+
+        st.success("Upload processing completed!")
+        st.rerun()
+
+    else:
+        st.warning("Please select at least one PDF file.")
+
         st.sidebar.success(status)
 
         st.rerun()
